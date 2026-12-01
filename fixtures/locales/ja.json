@@ -1,0 +1,39 @@
+{
+  "worker": {
+    "passwordInput": "パスワード：sakura2026 です",
+    "passwordMasked": "パスワード：[key] です",
+    "tokenInput": "トークン: abcd1234",
+    "tokenMasked": "トークン: [key]",
+    "ordinaryMail": "見積もりは来週お送りします。",
+    "holdTitle": "⏸ 採用日程の下書きを保留しました",
+    "holdDetails": "不足または確認が必要な条件：希望の時間帯、面接の所要時間",
+    "remainingDuration": "残りの確認事項：面接の所要時間",
+    "replySubject": "面接日程のご相談",
+    "stopIntent": "不要",
+    "stopReply": "これはもう返信不要です",
+    "stopDigestReply": "Role split は返事を待たなくていいです。不要。",
+    "stopQuotedReply": "これも返信不要です"
+  },
+  "python": {
+    "quote_with_attribution": "承知しました。\n\n2026年11月2日(月) 9:00 Pat <p@x.test>:のメッセージ:\n> 火曜はどうですか\n",
+    "authored_with_attribution": "承知しました。",
+    "quote_with_address": "了解です。\n\n2026年11月2日(月) 9:00 Pat <p@x.test>:\n\n> 火曜はどうですか\n",
+    "authored_with_address": "了解です。",
+    "native_language_name": "日本語",
+    "expected_slot": "12月1日（火）12:00〜13:00",
+    "explicit_request": "2026年11月30日から2026年12月4日までの平日10:00〜17:00（米国太平洋時間、水曜を除く）に、面接官2名が参加できる1時間の面接候補を3つご提示ください。",
+    "ambiguous_request": "来週の午後あたりで、面接候補を3つお願いします。",
+    "pacific_time": "米国太平洋時間",
+    "local_time": "現地時間",
+    "extra_condition": "\n金曜も候補者に確認中です。",
+    "relative_request": "来週の火曜か木曜の午後に、面接官2名が参加できる1時間の面接候補を3つお願いします。",
+    "missing_conditions_request": "来週の月曜か金曜で、一次面接の候補を教えてください。",
+    "clarifiable_request": "来週の月曜または金曜に、面接官お二人が参加できる面接候補を3つご提示ください。",
+    "complete_clarification": "日程の補足です。午後です。面接は45分です。",
+    "ambiguous_clarification": "午後で、時間は未定です。",
+    "partial_hours": "午後。",
+    "partial_duration": "45分です。",
+    "marked_partial_hours": "日程の補足です。午後。",
+    "deadline_by_friday": "金曜まで"
+  }
+}

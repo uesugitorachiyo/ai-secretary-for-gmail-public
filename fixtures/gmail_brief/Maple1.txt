@@ -1,0 +1,5 @@
+Maple1
+From: maple-requester@example.test
+To: desk@example.test
+
+Fictional test correspondence. Please send the label dimensions for this fictional sample.

@@ -1,0 +1,144 @@
+{
+  "account": "desk@example.test",
+  "verified_through": "2026-11-08T00:00:00Z",
+  "messages": [
+    {
+      "id": "M01",
+      "date": "2026-11-02T08:00:00Z",
+      "thread": "AC-1",
+      "from": "tanaka@example.test",
+      "to": [
+        "desk@example.test"
+      ],
+      "path": "M01.txt"
+    },
+    {
+      "id": "M02",
+      "date": "2026-11-02T09:00:00Z",
+      "thread": "HR-1",
+      "from": "tanaka@example.test",
+      "to": [
+        "desk@example.test"
+      ],
+      "path": "M02.txt"
+    },
+    {
+      "id": "M03",
+      "date": "2026-11-03T09:00:00Z",
+      "thread": "AC-1",
+      "from": "desk@example.test",
+      "to": [
+        "tanaka@example.test"
+      ],
+      "path": "M03.txt"
+    },
+    {
+      "id": "M04",
+      "date": "2026-11-04T08:10:00Z",
+      "thread": "AC-2",
+      "from": "tanaka@example.test",
+      "to": [
+        "desk@example.test"
+      ],
+      "path": "M04.txt",
+      "attachments": [
+        {
+          "name": "Q17.pdf",
+          "mime_type": "application/pdf",
+          "size": 754,
+          "locator": "Q17.pdf"
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "date": "2026-11-04T09:00:00Z",
+      "thread": "HR-1",
+      "from": "tanaka@example.test",
+      "to": [
+        "desk@example.test"
+      ],
+      "path": "M05.txt"
+    },
+    {
+      "id": "M06",
+      "date": "2026-11-05T10:30:00Z",
+      "thread": "AC-2",
+      "from": "desk@example.test",
+      "to": [
+        "tanaka@example.test"
+      ],
+      "path": "M06.txt"
+    },
+    {
+      "id": "M07",
+      "date": "2026-11-05T15:10:00Z",
+      "thread": "AC-2",
+      "from": "tanaka@example.test",
+      "to": [
+        "desk@example.test"
+      ],
+      "path": "M07.txt"
+    },
+    {
+      "id": "M08",
+      "date": "2026-11-05T16:05:00Z",
+      "thread": "HR-1",
+      "from": "desk@example.test",
+      "to": [
+        "tanaka@example.test"
+      ],
+      "path": "M08.txt"
+    },
+    {
+      "id": "Pine1",
+      "date": "2026-11-05T14:00:00Z",
+      "thread": "Pine-fixture",
+      "from": "pine-requester@example.test",
+      "to": [
+        "desk@example.test"
+      ],
+      "path": "Pine1.txt"
+    },
+    {
+      "id": "Maple1",
+      "date": "2026-11-05T14:20:00Z",
+      "thread": "Maple-fixture",
+      "from": "maple-requester@example.test",
+      "to": [
+        "desk@example.test"
+      ],
+      "path": "Maple1.txt"
+    },
+    {
+      "id": "Cove1",
+      "date": "2026-11-05T15:00:00Z",
+      "thread": "Cove-fixture",
+      "from": "cove-requester@example.test",
+      "to": [
+        "desk@example.test"
+      ],
+      "path": "Cove1.txt"
+    },
+    {
+      "id": "Pine2",
+      "date": "2026-11-06T18:00:00Z",
+      "thread": "Pine-fixture",
+      "from": "desk@example.test",
+      "to": [
+        "pine-requester@example.test"
+      ],
+      "path": "Pine2.txt"
+    },
+    {
+      "id": "Maple2",
+      "date": "2026-11-06T18:20:00Z",
+      "thread": "Maple-fixture",
+      "from": "desk@example.test",
+      "to": [
+        "maple-requester@example.test"
+      ],
+      "path": "Maple2.txt"
+    }
+  ]
+}

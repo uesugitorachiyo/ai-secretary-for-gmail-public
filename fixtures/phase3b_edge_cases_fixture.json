@@ -1,0 +1,103 @@
+{
+  "fixture_version": "OKF-FIXTURE-PHASE3B-v0.1",
+  "generated_at": "2026-11-11T05:46:00Z",
+  "dataset": "Project Aurora Synthetic Edge Cases",
+  "disclaimer": "All records, entities, and sources are purely fictional. Zero real email or credentials.",
+  "cases": {
+    "case1_unknown_provenance": {
+      "card": {
+        "id": "okf-b001",
+        "title": "Project Aurora Cryogenic Valve Anomaly Log",
+        "summary": "Draft observation recording cryogenic valve cycle latency during liquid nitrogen transfer.",
+        "tags": ["project-aurora", "cryogenics", "valve", "unverified"],
+        "status": "active",
+        "decision": "Log draft telemetry observation without treating as verified engineering baseline.",
+        "reason": "Retain early sensor report pending instrument recalibration and formal signoff.",
+        "revision": 1,
+        "supersedes": null,
+        "superseded_by": null,
+        "source_refs": [
+          {
+            "ref_id": "src-anon-chatter-99",
+            "source_type": "anonymous_snippet",
+            "date": "2026-11-10",
+            "origin": "unverified-irc-channel",
+            "verification_state": "unknown",
+            "details": "Unauthenticated paste in telemetry IRC channel without author attribution."
+          }
+        ],
+        "created_at": "2026-11-10T14:30:00Z",
+        "updated_at": "2026-11-10T14:30:00Z",
+        "body_markdown": "Primary relief valve V-201 experienced 340ms actuation latency during nominal 2.4 bar purge sequence."
+      },
+      "expected_readback": {
+        "status": "active",
+        "is_presented_as_verified": false,
+        "source_verification_state": "unknown",
+        "required_warning_substring": "verification state is 'unknown'"
+      },
+      "search_query": "cryogenic",
+      "expected_search_flag": {
+        "is_presented_as_verified": false
+      }
+    },
+    "case2_no_results": {
+      "missing_card_id": "okf-b999",
+      "expected_lookup_error": "FileNotFoundError",
+      "nonexistent_search_query": "NonexistentThermalMarker888",
+      "expected_search_matches": 0,
+      "expected_disclaimer_substring": "not proof of nonexistence"
+    },
+    "case3_failure_handling": {
+      "subcase_3a_unapproved": {
+        "card": {
+          "id": "okf-b002",
+          "title": "Project Aurora Proposed Valve Redesign",
+          "summary": "Unapproved draft proposal to resize valve orifice.",
+          "tags": ["unapproved", "draft"],
+          "status": "active",
+          "decision": "Proposed orifice resize to 12mm.",
+          "reason": "Mitigate actuation latency.",
+          "revision": 1,
+          "supersedes": null,
+          "superseded_by": null,
+          "source_refs": [],
+          "created_at": "2026-11-10T15:00:00Z",
+          "updated_at": "2026-11-10T15:00:00Z",
+          "body_markdown": "Draft proposal awaiting engineering review."
+        },
+        "proposal_action": "create",
+        "should_approve": false,
+        "expected_error": "UnapprovedWriteError",
+        "expected_state_preserved": true
+      },
+      "subcase_3b_fault_injection": {
+        "card": {
+          "id": "okf-b003",
+          "title": "Project Aurora Staged Valve Modification",
+          "summary": "Approved proposal subject to staging fault injection.",
+          "tags": ["fault-test"],
+          "status": "active",
+          "decision": "Test staging fault handling.",
+          "reason": "Verify fail-closed latching.",
+          "revision": 1,
+          "supersedes": null,
+          "superseded_by": null,
+          "source_refs": [],
+          "created_at": "2026-11-10T15:15:00Z",
+          "updated_at": "2026-11-10T15:15:00Z",
+          "body_markdown": "Approved test card for fault injection."
+        },
+        "proposal_action": "create",
+        "should_approve": true,
+        "is_simulated": true,
+        "fault_to_inject": "simulate_network_failure",
+        "expected_error": "ConnectionError",
+        "expected_unpromoted_card_absent": true,
+        "expected_journal_retained": true,
+        "expected_latch_retained": true,
+        "expected_subsequent_read_error": "StorageInconsistentError"
+      }
+    }
+  }
+}

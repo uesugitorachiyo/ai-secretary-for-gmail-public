@@ -1,0 +1,5 @@
+Cove1
+From: cove-requester@example.test
+To: desk@example.test
+
+Fictional test correspondence. Please send the map legend for the fictional exhibit.

@@ -1,0 +1,18 @@
+{
+  "timeZone": "America/Los_Angeles",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "STACKDRIVER",
+  "dependencies": {
+    "enabledAdvancedServices": [
+      {"userSymbol": "Gmail", "serviceId": "gmail", "version": "v1"},
+      {"userSymbol": "Drive", "serviceId": "drive", "version": "v3"},
+      {"userSymbol": "Sheets", "serviceId": "sheets", "version": "v4"}
+    ]
+  },
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/gmail.modify",
+    "https://www.googleapis.com/auth/drive.file",
+    "https://www.googleapis.com/auth/script.external_request",
+    "https://www.googleapis.com/auth/script.scriptapp"
+  ]
+}

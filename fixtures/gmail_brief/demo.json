@@ -1,0 +1,56 @@
+{
+  "adapter": "fixture",
+  "account": "desk@example.test",
+  "fixture": "mailbox.json",
+  "timezone": "America/Los_Angeles",
+  "thread_expansion": "enrolled",
+  "thread_ids": [
+    "AC-1",
+    "AC-2",
+    "HR-1",
+    "Pine-fixture",
+    "Maple-fixture",
+    "Cove-fixture"
+  ],
+  "enrolled_threads": [
+    "AC-1",
+    "AC-2",
+    "HR-1",
+    "Pine-fixture",
+    "Maple-fixture",
+    "Cove-fixture"
+  ],
+  "cases": {
+    "atlas": {
+      "name": "Accounting / Atlas",
+      "threads": [
+        "AC-1",
+        "AC-2"
+      ]
+    },
+    "lantern": {
+      "name": "Hiring / Lantern",
+      "threads": [
+        "HR-1"
+      ]
+    },
+    "pine": {
+      "name": "Pine",
+      "threads": [
+        "Pine-fixture"
+      ]
+    },
+    "maple": {
+      "name": "Maple",
+      "threads": [
+        "Maple-fixture"
+      ]
+    },
+    "cove": {
+      "name": "Cove",
+      "threads": [
+        "Cove-fixture"
+      ]
+    }
+  }
+}

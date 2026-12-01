@@ -1,0 +1,5 @@
+Pine2
+From: desk@example.test
+To: pine-requester@example.test
+
+Fictional test reply. Before we can prepare the blue proof, please send us the sample number.

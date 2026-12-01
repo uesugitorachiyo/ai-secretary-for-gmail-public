@@ -1,0 +1,5 @@
+Maple2
+From: desk@example.test
+To: maple-requester@example.test
+
+Fictional test reply. The label dimensions are 40 x 60 mm. This request is complete. No reply is needed.

@@ -1,0 +1,5 @@
+Pine1
+From: pine-requester@example.test
+To: desk@example.test
+
+Fictional test correspondence. Please send the blue proof for review.
