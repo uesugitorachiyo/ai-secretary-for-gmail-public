@@ -27,3 +27,5 @@ repository. Stop for unresolved high or critical findings.
 
 The [SIOS security policy](https://github.com/uesugitorachiyo/SIOS/blob/main/SECURITY.md)
 describes the underlying gate.
+
+The adapted gate is distributed with its [MIT copyright and permission notice](docs/SIOS-SECURITY-GATE-LICENSE.md).
