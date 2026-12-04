@@ -2476,6 +2476,9 @@ console.log("Passed pinned one-shot Slack and Teams fixtures with quiet hours, O
   let verifyCount = 0;
   let changeAtReservation = false;
   let onMembership = () => {};
+  const replyParents = [];
+  const threadReplies = new Map();
+  const answers = [];
   const {world, sheetId, first, change, policy} = fencedFixture({
     props: {SLACK_BOT_TOKEN: "xoxb-fictional"},
     slackApi(method, params) {
@@ -2484,6 +2487,14 @@ console.log("Passed pinned one-shot Slack and Teams fixtures with quiet hours, O
       if (method === "conversations.info") return apiDenied
         ? {body: {ok: false, error: "missing_scope"}}
         : {body: {ok: true, channel}};
+      if (method === "conversations.history") return {body: {ok: true, messages: replyParents}};
+      if (method === "conversations.replies") {
+        return {body: {ok: true, messages: threadReplies.get(params.ts) || []}};
+      }
+      if (method === "chat.postMessage") {
+        answers.push(params);
+        return {body: {ok: true}};
+      }
       assert.equal(method, "conversations.members");
       verifyCount++;
       onMembership();
@@ -2635,5 +2646,68 @@ console.log("Passed pinned one-shot Slack and Teams fixtures with quiet hours, O
   world.run(clock);
   assert.equal(world.posts.length, 5, "the one-shot test cannot post to a webhook unpinned during the final read");
   assert.equal(world.run("routingStatus().scheduled_test.state"), "cancelled");
+
+  onMembership = () => {};
+  world.props.SLACK_WEBHOOK_URL = hook;
+  world.props.SLACK_FENCED_REPLIES_CHANNEL = conversation;
+  const webhookBot = "BHOOK0001";
+  world.props.SLACK_FENCED_REPLIES_WEBHOOK_BOT = webhookBot;
+  at(world, "2026-11-04T15:12:00Z");
+  world.run(clock);
+  const issued = rowsOf(world, sheetId, "RoutingAttempts").find(row =>
+    row.state === "accepted" && row.event_type === "action_needed" &&
+    row.request_id === rowsOf(world, sheetId, "ToDo").find(row => row.thread_id === "ac04abcd").request_id);
+  const original = world.posts.find(post => post.body.text?.includes("Receipt " + issued.attempt_id.slice(0, 16)));
+  assert.ok(original, "the notice carries its accepted delivery receipt");
+  const ts = (Date.parse(issued.reserved_at) / 1000).toFixed(6);
+  const replyTs = (Date.parse("2026-11-04T15:13:00Z") / 1000).toFixed(6);
+  const parent = {ts, bot_id: webhookBot, text: original.body.text, reply_count: 1, latest_reply: replyTs};
+  replyParents.push({...parent, bot_id: auth.bot_id});
+  threadReplies.set(ts, [{ts: replyTs, user: owner, text: "No reply needed"}]);
+  at(world, "2026-11-04T15:14:00Z");
+  world.run(clock);
+  assert.equal(answers.length, 0, "the acknowledgement bot alone cannot authorize closure");
+  replyParents.splice(0, 1, parent);
+  threadReplies.set(ts, [{ts: replyTs, user: "UOTHER001", text: "No reply needed"}]);
+  world.run(clock);
+  assert.equal(answers.length, 0, "another user cannot authorize closure");
+  threadReplies.set(ts, [{ts: replyTs, user: owner, text: "No reply needed"}]);
+  world.run(clock);
+  const saved = rowsOf(world, sheetId, "ToDo").find(row => row.request_id === issued.request_id);
+  assert.equal(saved.state, "no_reply_needed");
+  assert.equal(saved.last_evidence_id, "slack:" + replyTs);
+  assert.deepEqual(answers, [{channel: conversation, thread_ts: ts, text: "Marked as no reply needed."}]);
+  world.run(clock);
+  assert.equal(answers.length, 1, "the next scheduled run does not post or close twice");
+  assert.equal(rowsOf(world, sheetId, "RunLog").at(-1).result, "ok");
+
+  at(world, "2026-11-04T16:02:00Z");
+  world.run(clock);
+  world.run(clock);
+  const todayDigests = rowsOf(world, sheetId, "RoutingAttempts").filter(row =>
+    row.event_type === "digest" && row.state === "accepted" && row.reserved_at.startsWith("2026-11-04"));
+  assert.equal(todayDigests.length, 1, "reply polling preserves the normal one-per-day digest");
+  const [digestAttempt] = todayDigests;
+  const digestPost = world.posts.find(post => post.body.text?.includes("Receipt " + digestAttempt.attempt_id.slice(0, 16)));
+  const digestTs = (Date.parse(digestAttempt.reserved_at) / 1000).toFixed(6);
+  const digestReplyTs = (Date.parse("2026-11-04T16:03:00Z") / 1000).toFixed(6);
+  const ids = [...digestPost.body.text.matchAll(/request ([a-f0-9]{24})/g)].map(match => match[1]);
+  assert.ok(ids.length > 1);
+  const digestParent = {ts: digestTs, bot_id: webhookBot, text: digestPost.body.text,
+    reply_count: 1, latest_reply: digestReplyTs};
+  replyParents.push(digestParent);
+  threadReplies.set(digestTs, [{ts: digestReplyTs, user: owner, text: "No reply needed"}]);
+  at(world, "2026-11-04T16:04:00Z");
+  world.run(clock);
+  assert.match(answers.at(-1).text, /Which item/);
+  assert.ok(ids.every(id => rowsOf(world, sheetId, "ToDo").find(row => row.request_id === id).state === "open"));
+  digestParent.latest_reply = (Number(digestReplyTs) + 60).toFixed(6);
+  threadReplies.set(digestTs, [{ts: digestParent.latest_reply, user: owner, text: "No reply needed for " + ids[0]}]);
+  at(world, "2026-11-04T16:05:00Z");
+  world.run(clock);
+  assert.equal(rowsOf(world, sheetId, "ToDo").find(row => row.request_id === ids[0]).state, "no_reply_needed");
+  assert.ok(ids.slice(1).every(id => rowsOf(world, sheetId, "ToDo").find(row => row.request_id === id).state === "open"));
+  assert.equal(answers.at(-1).thread_ts, digestTs);
+
 }
 console.log("Passed owner-only Slack membership enrollment, dispatch recheck, former expiry and one scheduled receipt.");

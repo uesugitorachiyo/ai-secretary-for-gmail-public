@@ -115,10 +115,11 @@ function runWorker(event) {
     try {
       const mode = routingMode(env.ids.sheetId);
       if (mode === "fenced") {
-        // The fenced regime allows no legacy Slack polling or recruiting queue consumption.
+        // The fenced regime owns task writes, including approved Slack replies.
         applyRoutingCommands(env, cases, started);
         if (!notifyKind) {
           const report = runFencedNotifications(env, workerNow(), cases, started, event);
+          repliesKind = report.replies_error_kind || "";
           console.log("Notification routing: " + JSON.stringify(report));
           notifyKind = report.unknown || report.needs_confirmation ? "notify_unknown"
             : (report.rejected || report.exhausted) ? "notify_failed" : report.invalid ? "notify_config" : report.held ? "notify_held"

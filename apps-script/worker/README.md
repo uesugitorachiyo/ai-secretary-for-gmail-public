@@ -179,6 +179,10 @@ Posting still goes through the webhook. Reading replies needs a Slack app with a
 
 `tokenProperty` defaults to `SLACK_BOT_TOKEN`; `enabled` defaults to true. Apps built for your own workspace keep Slack's standard reading limits; the 2025 limits apply only to apps distributed commercially outside the Slack Marketplace (docs.slack.dev, checked 2026-11-23).
 
+For an enrolled `worker_v2` Slack route, configure `SLACK_FENCED_REPLIES_CHANNEL` with the verified private channel ID and `SLACK_FENCED_REPLIES_WEBHOOK_BOT` with the author ID of a confirmed webhook delivery in that channel. The webhook author and the bot used to post acknowledgements can differ. The active route must have live owner-only Slack membership verification. The worker checks the sender, the accepted delivery receipt, and current case eligibility before changing a request. On first activation it records a starting point for new replies.
+
+Use `No reply needed` in an individual notice thread. For a digest with several items, add the exact item ID, for example `No reply needed for 0123456789abcdef01234567`. A reply under a digest with several items and no ID asks which item to stop. The scheduled digest and mail intake run on their existing schedule.
+
 ## Scopes
 
 | Scope | Why |
