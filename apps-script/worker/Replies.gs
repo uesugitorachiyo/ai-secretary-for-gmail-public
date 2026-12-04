@@ -65,26 +65,38 @@ function requestIdsIn(text) {
 }
 
 // Reads new owner replies and acts on them. Returns {kind, handled}: kind is "" or a RunLog error kind.
-function handleSlackReplies(ctx, env) {
-  const rc = env.config.notifications.replies;
+function handleSlackReplies(ctx, env, fenced = null) {
+  const rc = fenced?.config || env.config.notifications.replies;
   if (!rc || !rc.enabled) return {kind: "", handled: 0};
   const raw = env.props.getProperty(rc.tokenProperty);
   if (typeof raw !== "string" || !/^xoxb-[A-Za-z0-9-]+$/.test(raw.trim())) return {kind: "replies_config", handled: 0};
   const token = raw.trim();
-  const checked = env.props.getProperty(REPLIES_CHECKPOINT);
+  const checkpoint = fenced?.checkpoint || REPLIES_CHECKPOINT;
+  const checked = env.props.getProperty(checkpoint);
+  const now = fenced ? workerNow().getTime() : Date.now();
   if (!checked) {
     // The first run starts from now, so replies written before the feature was switched on are never acted on.
-    env.props.setProperties({[REPLIES_CHECKPOINT]: (Date.now() / 1000).toFixed(6)});
+    env.props.setProperties({[checkpoint]: (now / 1000).toFixed(6)});
     return {kind: "", handled: 0};
   }
-  const oldest = (Date.now() / 1000 - REPLY_LOOKBACK_DAYS * 86400).toFixed(6);
+  const oldest = (now / 1000 - REPLY_LOOKBACK_DAYS * 86400).toFixed(6);
   const history = slackCall(token, "conversations.history", {channel: rc.channelId, oldest, limit: 200});
-  const parents = (history.messages || []).filter(message => (message.bot_id || message.subtype === "bot_message") &&
+  if (fenced && (history.has_more || history.response_metadata?.next_cursor)) {
+    return {kind: "replies_retry", handled: 0};
+  }
+  const parents = (history.messages || []).filter(message => (fenced
+    ? message.bot_id === fenced.botId && fenced.acceptedParent(message)
+    : (message.bot_id || message.subtype === "bot_message")) &&
     Number(message.reply_count) > 0 && (!message.latest_reply || Number(message.latest_reply) > Number(checked)) &&
-    requestIdsIn(message.text).length).slice(0, MAX_REPLY_THREADS);
+    requestIdsIn(message.text).length);
+  if (fenced && parents.length > MAX_REPLY_THREADS) return {kind: "replies_retry", handled: 0};
   const replies = [];
-  for (const parent of parents) {
+  for (const parent of parents.slice(0, MAX_REPLY_THREADS)) {
+    if (fenced?.budgetUsed()) return {kind: "replies_retry", handled: 0};
     const thread = slackCall(token, "conversations.replies", {channel: rc.channelId, ts: parent.ts, oldest: checked, limit: 200});
+    if (fenced && (thread.has_more || thread.response_metadata?.next_cursor)) {
+      return {kind: "replies_retry", handled: 0};
+    }
     for (const reply of thread.messages || []) {
       if (reply.ts === parent.ts || Number(reply.ts) <= Number(checked) || reply.user !== rc.ownerUserId ||
           reply.bot_id || typeof reply.text !== "string" || !reply.text.trim()) continue;
@@ -96,7 +108,11 @@ function handleSlackReplies(ctx, env) {
   let handled = 0;
   let kind = "";
   for (const {parent, reply} of replies) {
-    const outcome = actOnReply(ctx, env, token, rc, parent, reply);
+    if (fenced?.budgetUsed()) {
+      kind = "replies_retry";
+      break;
+    }
+    const outcome = actOnReply(ctx, env, token, rc, parent, reply, fenced);
     if (outcome === "retry") {
       kind = "replies_retry";
       break;
@@ -104,11 +120,11 @@ function handleSlackReplies(ctx, env) {
     newest = reply.ts;
     handled++;
   }
-  if (newest !== checked) env.props.setProperties({[REPLIES_CHECKPOINT]: newest});
+  if (newest !== checked) env.props.setProperties({[checkpoint]: newest});
   return {kind, handled};
 }
 
-function actOnReply(ctx, env, token, rc, parent, reply) {
+function actOnReply(ctx, env, token, rc, parent, reply, fenced = null) {
   const rows = readTable(ctx.sheetId, "ToDo");
   const ids = requestIdsIn(parent.text);
   const evidence = "slack:" + reply.ts;
@@ -116,10 +132,11 @@ function actOnReply(ctx, env, token, rc, parent, reply) {
       row.last_evidence_id === evidence)) return "done";
   // Under a digest, which lists several items, the reply must say which one, even if only one is still open.
   const listed = ids.length > 1;
+  const allowed = fenced?.allowed();
   const live = ids.flatMap(id => {
     const matching = rows.filter(row => row.request_id === id);
     return matching.length === 1 && ["open", "review"].includes(matching[0].state) &&
-      !routingExcluded(env.config, matching[0]) ? matching : [];
+      !routingExcluded(env.config, matching[0]) && (!fenced || allowed.has(id)) ? matching : [];
   });
   // A failed acknowledgement is logged but never undoes or repeats the change.
   const answer = text => {
@@ -129,7 +146,13 @@ function actOnReply(ctx, env, token, rc, parent, reply) {
       console.log("Slack answer not posted: " + (error.message || "unexpected"));
     }
   };
-  const decision = judgeReply(env.config, env.key, maskText(reply.text.replace(/\s+/g, " ").trim()).slice(0, 500), live, listed);
+  const text = reply.text.replace(/\s+/g, " ").trim();
+  const command = fenced && text.match(new RegExp(
+    "^(?:no reply needed|" + SLACK_REPLY_TRANSLATIONS_JA.commands.join("|") + ")" +
+    "[.!" + SLACK_REPLY_TRANSLATIONS_JA.punctuation + "]?(?: (?:for )?(?:request )?([a-f0-9]{24}))?$", "i"));
+  if (fenced && !command) return "done";
+  const decision = fenced ? {status: "ok", answers: {intent: "stop", target: command[1]?.toLowerCase()}}
+    : judgeReply(env.config, env.key, maskText(text).slice(0, 500), live, listed);
   if (decision.status === "retry") return "retry";
   if (decision.status !== "ok" || decision.answers.intent === "uncertain") {
     answer("Sorry, I could not tell what you meant. To stop reminders for this, reply \"no reply needed\", or tell Claude.");
@@ -140,9 +163,11 @@ function actOnReply(ctx, env, token, rc, parent, reply) {
     answer("Nothing here is open any more, so there are no reminders to stop.");
     return "done";
   }
-  const row = listed ? live.find(item => item.request_id === decision.answers.target) : live[0];
+  const row = listed || decision.answers.target
+    ? live.find(item => item.request_id === decision.answers.target) : live[0];
   if (!row) {
-    answer("Which item do you mean? Reply under that item's own notice, or paste its line into Claude.");
+    answer(fenced ? "Which item? Reply on its own notice or add its request ID after your command."
+      : "Which item do you mean? Reply under that item's own notice, or paste its line into Claude.");
     return "done";
   }
   Object.assign(row, {state: NO_REPLY_NEEDED, last_evidence_id: evidence, updated_at: new Date().toISOString()});
@@ -150,7 +175,11 @@ function actOnReply(ctx, env, token, rc, parent, reply) {
   const saved = readTable(ctx.sheetId, "ToDo").filter(item => item.request_id === row.request_id);
   if (saved.length !== 1 || saved[0].state !== NO_REPLY_NEEDED || saved[0].last_evidence_id !== evidence) return "retry";
   // A lost acknowledgement can be checked from the stop evidence, and is never automatically posted twice.
-  env.props.setProperties({[REPLIES_CHECKPOINT]: reply.ts});
+  env.props.setProperties({[fenced?.checkpoint || REPLIES_CHECKPOINT]: reply.ts});
+  if (fenced) {
+    answer("Marked as no reply needed.");
+    return "done";
+  }
   answer(slackEscape("OK. No more reminders for \"" + minimizedRoutingText(subjectOf(row)) +
     "\" (" + minimizedRoutingText(row.case) + ")."));
   return "done";
@@ -208,13 +237,58 @@ function judgeReply(config, key, text, live, listed) {
 }
 
 // A Slack problem never stops the mail work: it is logged as a fixed phrase and reported in RunLog.
-function repliesSafely(ctx, env) {
+function repliesSafely(ctx, env, fenced = null) {
   try {
-    const result = handleSlackReplies(ctx, env);
+    const result = handleSlackReplies(ctx, env, fenced);
     if (result.handled) console.log("Slack replies handled: " + result.handled);
     return result.kind;
   } catch (error) {
     console.log("Slack replies stopped: " + (error.kind === "slack" ? error.message : error.kind || "unexpected"));
     return "replies_error";
   }
+}
+
+// The enrolled route is the only authority for fenced Slack replies. A receipt
+// ties the parent to an accepted delivery for this exact audience and binding.
+function fencedSlackReplies(env, scopes, policy, attempts, allowedRows, started) {
+  const channelId = env.props.getProperty("SLACK_FENCED_REPLIES_CHANNEL");
+  if (!channelId) return "";
+  const webhookBotId = env.props.getProperty("SLACK_FENCED_REPLIES_WEBHOOK_BOT");
+  if (!webhookBotId || !/^B[A-Z0-9]{6,20}$/.test(webhookBotId)) return "replies_config";
+  const matching = scopes.filter(scope => scope.namespace === "enrolled" && scope.membershipUntil === Infinity &&
+    policy.audiences[scope.id].selection.conversation === channelId);
+  if (matching.length !== 1 || scopes.filter(scope => scope.binding.channel === "slack").length !== 1) {
+    return "replies_config";
+  }
+  const [scope] = matching;
+  let allowed;
+  const group = policy.audiences[scope.id];
+  const token = env.props.getProperty("SLACK_BOT_TOKEN")?.trim();
+  if (!token || !/^xoxb-[A-Za-z0-9-]+$/.test(token)) return "replies_config";
+  const auth = slackCall(token, "auth.test", {});
+  if (auth.team_id !== group.selection.workspace || auth.user_id !== group.slackMembership ||
+      !/^B[A-Z0-9]{6,20}$/.test(auth.bot_id)) return "replies_config";
+
+  const receipts = new Map();
+  for (const attempt of attempts) {
+    if (attempt.state !== "accepted" || attempt.audience !== scope.id ||
+        attempt.binding_revision !== scope.binding.revision || attempt.route_revision !== scope.route ||
+        !["action_needed", "digest"].includes(attempt.event_type)) continue;
+    const receipt = attempt.attempt_id.slice(0, 16);
+    receipts.set(receipt, receipts.has(receipt) ? null : attempt);
+  }
+  return repliesSafely({sheetId: env.ids.sheetId}, env, {
+    config: {enabled: true, channelId, ownerUserId: group.recipients[0], tokenProperty: "SLACK_BOT_TOKEN"},
+    checkpoint: "SLACK_FENCED_REPLIES_TS_" + sha256Hex(JSON.stringify([scope.id, scope.route, scope.binding.revision])),
+    botId: webhookBotId,
+    allowed: () => allowed || (allowed = new Set(allowedRows(scope).map(row => row.request_id))),
+    budgetUsed: () => Date.now() - started >= env.config.runBudgetMs,
+    acceptedParent(message) {
+      const receipt = String(message.text || "").match(/(?:^|\n)Receipt ([a-f0-9]{16})\s*$/);
+      const attempt = receipt && receipts.get(receipt[1]);
+      if (!attempt || Number(message.ts) < Date.parse(attempt.reserved_at) / 1000) return false;
+      const ids = requestIdsIn(message.text);
+      return attempt.event_type === "digest" || (ids.length === 1 && ids[0] === attempt.request_id);
+    }
+  });
 }

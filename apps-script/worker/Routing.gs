@@ -567,6 +567,15 @@ function runFencedNotifications(env, now, cases, started, event) {
   checkedRoutingTab(sheetId, ROUTING_HOLDS);
   Sheets.Spreadsheets.Values.batchUpdate({valueInputOption: "RAW",
     data: [{range: ROUTING_HOLDS + "!A2:B2", values: [[now.toISOString(), JSON.stringify([...holds.values()])]]}]}, sheetId);
+  // Deliveries run first. An inbound Slack failure must not hold up Gmail or the digest.
+  if (Date.now() - started < env.config.runBudgetMs) {
+    try {
+      report.replies_error_kind = fencedSlackReplies(env, scopes, policy, attempts,
+        scope => routingCases(eligible(env.config), registered, policy, scope.namespace, scope.id), started);
+    } catch (_error) {
+      report.replies_error_kind = "replies_error";
+    }
+  }
   return report;
 }
 

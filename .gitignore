@@ -37,3 +37,14 @@
 !/tools/
 /tools/*
 !/tools/*.py
+!/SECURITY.md
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/security.yml
+!/scripts/
+/scripts/*
+!/scripts/security_gate.py
+!/scripts/pre-push
+!/scripts/install-pre-push.sh
