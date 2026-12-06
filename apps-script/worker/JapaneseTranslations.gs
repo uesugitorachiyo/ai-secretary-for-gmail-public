@@ -19,4 +19,4 @@ const NOTICE_TRANSLATIONS_JA = {
 const SECRET_LABEL_PATTERN = "((?:\\b(?:api[ _-]?key|access[ _-]?key|client[ _-]?secret|secret|token|password|passcode|passwd|pwd|pin)|パスワード|暗証番号|トークン|シークレット|APIキー|アクセスキー)\\s*[:=：]\\s*)[^\\s,;、。]+";
 const LOCALIZED_QUOTE_HEADER_PATTERN = "^\\d{4}年\\d{1,2}月\\d{1,2}日.*[:：]$";
 
-const SLACK_REPLY_TRANSLATIONS_JA = {commands: ["返信不要", "返信は不要"], punctuation: "。！"};
+const SLACK_REPLY_TRANSLATIONS_JA = {commands: ["返信不要", "返信は不要"], punctuation: "。！："};

@@ -301,10 +301,19 @@ function sourceEventTime(row, state, dueChanges) {
   return due?.value === row.due_date && row.state === "open" && Number.isFinite(original) ? Math.max(original, due.at) : original;
 }
 
-function routeCandidates(todo, registered, policy, scopes, now, cfg) {
+function slackDigestWithCalendarEnds(scope, event, meetingEnds, now) {
+  if (event.type !== "digest" || scope.namespace !== "enrolled" || scope.binding.channel !== "slack" || !meetingEnds.size) {
+    return event;
+  }
+  const upcoming = row => (meetingEnds.get(row.request_id) ?? Infinity) > now.getTime();
+  return {...event, owed: event.owed.filter(upcoming), awaited: event.awaited.filter(upcoming), review: event.review.filter(upcoming)};
+}
+
+function routeCandidates(todo, registered, policy, scopes, now, cfg, meetingEnds = new Map()) {
   return scopes.map(scope => {
     const rows = routingCases(todo, registered, policy, scope.namespace, scope.id);
-    const events = buildEvents(rows, now, cfg, policy.timezone).filter(event => {
+    const events = buildEvents(rows, now, cfg, policy.timezone)
+      .map(event => slackDigestWithCalendarEnds(scope, event, meetingEnds, now)).filter(event => {
       if (event.type !== "digest") return true;
       for (const name of ["owed", "awaited", "review"]) {
         event[name] = event[name].filter(row => !digestPassedWhenResumed(event.date,
@@ -468,7 +477,9 @@ function runFencedNotifications(env, now, cases, started, event) {
   const savedTasks = readTable(sheetId, "ToDo");
   const rows = eligible(env.config, null, savedTasks);
   const state = new Map(readTable(sheetId, "WorkerState").map(row => [row.message_id, Number(row.internal_date)]));
-  const dueChanges = new Map(checkedRoutingTab(sheetId, ROUTING_COMMANDS).filter(row => row.state === "due_changed")
+  const commands = checkedRoutingTab(sheetId, ROUTING_COMMANDS);
+  const meetingEnds = calendarMeetingEnds(commands);
+  const dueChanges = new Map(commands.filter(row => row.state === "due_changed")
     .map(row => [row.request_id, {value: JSON.parse(row.payload).due_date, at: Date.parse(row.updated_at)}]));
   const quiet = inQuietHours(localHour(now, policy.timezone), cfg);
   let sent = 0;
@@ -492,7 +503,7 @@ function runFencedNotifications(env, now, cases, started, event) {
     return !scope || scope.route !== row.route_revision ||
       scope.binding.revision !== row.binding_revision || Boolean(reminderControl(policy, requestCases.get(row.request_id))?.paused);
   });
-  for (const {scope, events} of routeCandidates(rows, registered, policy, scopes, now, cfg)) {
+  for (const {scope, events} of routeCandidates(rows, registered, policy, scopes, now, cfg, meetingEnds)) {
     const group = routingOwn(scope.namespace === "legacy" ? policy.legacy : policy.audiences, scope.id);
     const since = Math.max(Date.parse(cutoff), Date.parse(scope.since), reminderResumeTime(policy));
     for (const event of events) {
@@ -524,7 +535,7 @@ function runFencedNotifications(env, now, cases, started, event) {
         ? event.owed.concat(event.awaited, event.review).map(item => item.request_id) : [event.request_id]);
       const latest = !currentEnv.notifyError && currentEnv.config.notifications.enabled &&
         currentEnv.config.account === env.config.account && currentEnv.ids.sheetId === sheetId &&
-        routeCandidates(eligible(currentEnv.config, candidateIds), registered, policy, [scope], now, cfg)[0].events
+        routeCandidates(eligible(currentEnv.config, candidateIds), registered, policy, [scope], now, cfg, meetingEnds)[0].events
           .find(item => routingOccurrence(scope.id, item) === occurrence);
       const current = routingScope(currentEnv, scope.id, group, proofs, scope.namespace === "legacy", workerNow(), false);
       if (!current || current.off || current.binding.revision !== scope.binding.revision || !latest) {
@@ -550,8 +561,12 @@ function runFencedNotifications(env, now, cases, started, event) {
           return sequence >= cfg.maxAttempts ? {state: "exhausted", httpStatus: ""}
             : {state: "retryable", httpStatus: "", retryAfter: new Date(finalTime.getTime() + 60000).toISOString()};
         }
+        const finalEvent = slackDigestWithCalendarEnds(scope, latest, meetingEnds, finalTime);
+        if (finalEvent.type === "digest" && finalEvent.owed.length + finalEvent.awaited.length + finalEvent.review.length === 0) {
+          return {state: "cancelled", httpStatus: ""};
+        }
         const receipt = postNotice({channel: finalScope.binding.channel},
-          {...latest, routing_receipt: attempt.attempt_id.slice(0, 16)}, occurrence,
+          {...finalEvent, routing_receipt: attempt.attempt_id.slice(0, 16)}, occurrence,
           finalScope.binding.url, cfg, finalScope.binding.token, true);
         lastPost.add(finalScope.binding.url);
         if (receipt.state !== "retryable") return receipt;

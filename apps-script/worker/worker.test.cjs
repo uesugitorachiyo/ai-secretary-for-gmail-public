@@ -2709,5 +2709,46 @@ console.log("Passed pinned one-shot Slack and Teams fixtures with quiet hours, O
   assert.ok(ids.slice(1).every(id => rowsOf(world, sheetId, "ToDo").find(row => row.request_id === id).state === "open"));
   assert.equal(answers.at(-1).thread_ts, digestTs);
 
+  const priorId = ids[1];
+  const anotherId = ids[2] || "ffffffffffffffffffffffff";
+  const previousBinding = "e".repeat(64);
+  const previousBot = "BPREV0001";
+  const previousReceipt = "8933aaddee445566";
+  const priorAt = Date.parse("2026-11-04T16:06:00Z");
+  const priorTs = (priorAt / 1000).toFixed(6);
+  const priorReplyTs = (priorAt / 1000 + 120).toFixed(6);
+  const cutoverAt = priorAt + 60000;
+  const group = JSON.parse(rowsOf(world, sheetId, "RoutingPolicy").at(-1).policy).audiences.owner;
+  world.props.SLACK_FENCED_REPLIES_PREVIOUS = JSON.stringify({audience: "owner", channel: conversation,
+    currentBinding: group.bindingRevision, route: "prior-route", binding: previousBinding, botId: previousBot,
+    cutover: cutoverAt});
+  const history = [{ts: priorTs, bot_id: previousBot, text: "request " + priorId + " request " + anotherId +
+    "\nReceipt " + previousReceipt, reply_count: 1, latest_reply: priorReplyTs}];
+  replyParents.splice(0, replyParents.length, ...history);
+  threadReplies.set(priorTs, [{ts: priorReplyTs, user: owner,
+    text: "No reply required for [pine] Demo — awaiting a reply · request " + priorId}]);
+  at(world, "2026-11-04T16:09:00Z");
+  const receipt = {attempt_id: previousReceipt + "f".repeat(48), state: "accepted", audience: "owner",
+    event_type: "digest", binding_revision: previousBinding, route_revision: "prior-route",
+    reserved_at: new Date(priorAt - 1000).toISOString(), updated_at: new Date(priorAt + 100).toISOString()};
+  const countBefore = answers.length;
+  const runPrevious = row => world.run(`(() => {
+    const env = loadEnvironment();
+    const {policy} = routingPolicy(env.ids.sheetId);
+    const group = policy.audiences.owner;
+    const scope = {...routingScope(env, "owner", group, checkedRoutingTab(env.ids.sheetId, ROUTING_PROOFS)),
+      namespace: "enrolled"};
+    return fencedSlackReplies(env, [scope], policy, [${JSON.stringify(row)}],
+      () => readTable(env.ids.sheetId, "ToDo"), Date.now());
+  })()`);
+  runPrevious({...receipt, route_revision: "unrelated-route"});
+  assert.equal(answers.length, countBefore, "an unrelated previous route is ignored");
+  runPrevious(receipt);
+  assert.equal(rowsOf(world, sheetId, "ToDo").find(row => row.request_id === priorId).state, "no_reply_needed");
+  assert.equal(answers.at(-1).thread_ts, priorTs);
+  runPrevious(receipt);
+  assert.equal(answers.length, countBefore + 1, "the prior binding has its own replay checkpoint");
+
+
 }
 console.log("Passed owner-only Slack membership enrollment, dispatch recheck, former expiry and one scheduled receipt.");

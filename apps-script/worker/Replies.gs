@@ -85,7 +85,7 @@ function handleSlackReplies(ctx, env, fenced = null) {
     return {kind: "replies_retry", handled: 0};
   }
   const parents = (history.messages || []).filter(message => (fenced
-    ? message.bot_id === fenced.botId && fenced.acceptedParent(message)
+    ? fenced.acceptedParent(message)
     : (message.bot_id || message.subtype === "bot_message")) &&
     Number(message.reply_count) > 0 && (!message.latest_reply || Number(message.latest_reply) > Number(checked)) &&
     requestIdsIn(message.text).length);
@@ -148,10 +148,23 @@ function actOnReply(ctx, env, token, rc, parent, reply, fenced = null) {
   };
   const text = reply.text.replace(/\s+/g, " ").trim();
   const command = fenced && text.match(new RegExp(
-    "^(?:no reply needed|" + SLACK_REPLY_TRANSLATIONS_JA.commands.join("|") + ")" +
-    "[.!" + SLACK_REPLY_TRANSLATIONS_JA.punctuation + "]?(?: (?:for )?(?:request )?([a-f0-9]{24}))?$", "i"));
+    "^(?:no reply (?:needed|required)|no need to reply|no more reply|" +
+    SLACK_REPLY_TRANSLATIONS_JA.commands.join("|") + ")" +
+    "(?=$|[.!:" + SLACK_REPLY_TRANSLATIONS_JA.punctuation + " ])[.!:" +
+    SLACK_REPLY_TRANSLATIONS_JA.punctuation + "]?\\s*(.*)$", "i"));
   if (fenced && !command) return "done";
-  const decision = fenced ? {status: "ok", answers: {intent: "stop", target: command[1]?.toLowerCase()}}
+  let target;
+  if (command?.[1]) {
+    const argument = command[1].replace(/^(?:for|to) /i, "");
+    const direct = argument.match(/^(?:request )?([a-f0-9]{24})$/i);
+    const pasted = argument.match(/^(?:🔥 |• )?\[[a-z0-9_-]+\] .+ · request ([a-f0-9]{24})$/i);
+    if (!direct && (!pasted || requestIdsIn(argument).length !== 1)) {
+      answer("Add one request ID or paste one item from this notice after your command.");
+      return "done";
+    }
+    target = (direct || pasted)[1].toLowerCase();
+  }
+  const decision = fenced ? {status: "ok", answers: {intent: "stop", target}}
     : judgeReply(env.config, env.key, maskText(text).slice(0, 500), live, listed);
   if (decision.status === "retry") return "retry";
   if (decision.status !== "ok" || decision.answers.intent === "uncertain") {
@@ -269,26 +282,55 @@ function fencedSlackReplies(env, scopes, policy, attempts, allowedRows, started)
   if (auth.team_id !== group.selection.workspace || auth.user_id !== group.slackMembership ||
       !/^B[A-Z0-9]{6,20}$/.test(auth.bot_id)) return "replies_config";
 
-  const receipts = new Map();
-  for (const attempt of attempts) {
-    if (attempt.state !== "accepted" || attempt.audience !== scope.id ||
-        attempt.binding_revision !== scope.binding.revision || attempt.route_revision !== scope.route ||
-        !["action_needed", "digest"].includes(attempt.event_type)) continue;
-    const receipt = attempt.attempt_id.slice(0, 16);
-    receipts.set(receipt, receipts.has(receipt) ? null : attempt);
-  }
-  return repliesSafely({sheetId: env.ids.sheetId}, env, {
-    config: {enabled: true, channelId, ownerUserId: group.recipients[0], tokenProperty: "SLACK_BOT_TOKEN"},
-    checkpoint: "SLACK_FENCED_REPLIES_TS_" + sha256Hex(JSON.stringify([scope.id, scope.route, scope.binding.revision])),
-    botId: webhookBotId,
-    allowed: () => allowed || (allowed = new Set(allowedRows(scope).map(row => row.request_id))),
-    budgetUsed: () => Date.now() - started >= env.config.runBudgetMs,
-    acceptedParent(message) {
-      const receipt = String(message.text || "").match(/(?:^|\n)Receipt ([a-f0-9]{16})\s*$/);
-      const attempt = receipt && receipts.get(receipt[1]);
-      if (!attempt || Number(message.ts) < Date.parse(attempt.reserved_at) / 1000) return false;
-      const ids = requestIdsIn(message.text);
-      return attempt.event_type === "digest" || (ids.length === 1 && ids[0] === attempt.request_id);
+  const now = workerNow().getTime();
+  const current = {route: scope.route, binding: scope.binding.revision, botId: webhookBotId};
+  let previous = null;
+  try {
+    const candidate = JSON.parse(env.props.getProperty("SLACK_FENCED_REPLIES_PREVIOUS") || "null");
+    if (candidate?.audience === scope.id && candidate.channel === channelId &&
+        candidate.currentBinding === current.binding && candidate.binding !== current.binding &&
+        /^[a-f0-9]{64}$/.test(candidate.binding) && routingId(candidate.route) &&
+        /^B[A-Z0-9]{6,20}$/.test(candidate.botId) && Number.isFinite(candidate.cutover) &&
+        candidate.cutover <= now && now - candidate.cutover < REPLY_LOOKBACK_DAYS * 86400000) {
+      previous = candidate;
     }
-  });
+  } catch (_error) {
+    // Keep the active binding operational if optional continuity data is invalid.
+  }
+  const budgetUsed = () => Date.now() - started >= env.config.runBudgetMs;
+  const poll = binding => {
+    const receipts = new Map();
+    for (const attempt of attempts) {
+      if (attempt.state !== "accepted" || attempt.audience !== scope.id ||
+          attempt.binding_revision !== binding.binding || attempt.route_revision !== binding.route ||
+          !["action_needed", "digest"].includes(attempt.event_type) ||
+          (binding.cutover && !(Date.parse(attempt.updated_at) <= binding.cutover))) continue;
+      const receipt = attempt.attempt_id.slice(0, 16);
+      receipts.set(receipt, receipts.has(receipt) ? null : attempt);
+    }
+    const checkpoint = "SLACK_FENCED_REPLIES_TS_" + sha256Hex(JSON.stringify([
+      scope.id, binding.route, binding.binding, ...(binding.cutover ? [current.binding] : [])
+    ]));
+    if (binding.cutover && !env.props.getProperty(checkpoint)) {
+      env.props.setProperties({[checkpoint]: (binding.cutover / 1000).toFixed(6)});
+    }
+    return repliesSafely({sheetId: env.ids.sheetId}, env, {
+      config: {enabled: true, channelId, ownerUserId: group.recipients[0], tokenProperty: "SLACK_BOT_TOKEN"},
+      checkpoint, budgetUsed,
+      allowed: () => allowed || (allowed = new Set(allowedRows(scope).map(row => row.request_id))),
+      acceptedParent(message) {
+        if (message.bot_id !== binding.botId) return false;
+        const receipt = String(message.text || "").match(/(?:^|\n)Receipt ([a-f0-9]{16})\s*$/);
+        const attempt = receipt && receipts.get(receipt[1]);
+        const timestamp = Number(message.ts) * 1000;
+        if (!attempt || !Number.isFinite(timestamp) || timestamp < Date.parse(attempt.reserved_at) ||
+            (binding.cutover && Math.abs(timestamp - Date.parse(attempt.updated_at)) > 5000)) return false;
+        const ids = requestIdsIn(message.text);
+        return attempt.event_type === "digest" || (ids.length === 1 && ids[0] === attempt.request_id);
+      }
+    });
+  };
+  const activeResult = poll(current);
+  const priorResult = previous && !budgetUsed() ? poll(previous) : "";
+  return activeResult || priorResult;
 }
