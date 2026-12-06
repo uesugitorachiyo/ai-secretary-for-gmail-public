@@ -40,7 +40,10 @@ function applyRoutingCommands(env, cases, started) {
           result = "applied";
         } else if (row && ["open", "review"].includes(row.state) && row.updated_at === command.expected &&
             !routingExcluded(env.config, row)) {
-          const changes = routingCommandChanges(command.action, fields, command.command_id);
+          // A calendar link lives in the applied command ledger. Only the row revision changes.
+          const changes = command.action === "calendar_meeting"
+            ? (caseIds.has(row.case) && calendarMeetingFields(fields) ? {} : null)
+            : routingCommandChanges(command.action, fields, command.command_id);
           if (changes) {
             const effectiveDueChange = command.action === "set_task" && changes.due_date !== row.due_date;
             const next = {...row, ...changes, updated_at: stamp};
@@ -59,6 +62,35 @@ function applyRoutingCommands(env, cases, started) {
 
 function validRoutingCommandId(command) {
   return command.command_id === sha256Hex(JSON.stringify([command.action, command.request_id, command.expected, command.payload]));
+}
+
+function calendarMeetingFields(fields) {
+  if (!routingObject(fields) || Object.keys(fields).length !== 2) return false;
+  if (fields.event_key === null && fields.ends_at === null) return true;
+  if (typeof fields.event_key !== "string" || !/^[a-f0-9]{64}$/.test(fields.event_key) ||
+      typeof fields.ends_at !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(fields.ends_at)) return false;
+  const end = new Date(fields.ends_at);
+  return Number.isFinite(end.getTime()) && end.toISOString() === fields.ends_at;
+}
+
+function calendarMeetingEnds(commands) {
+  const ends = new Map();
+  const applied = new Set();
+  for (const command of commands) {
+    if (command.action !== "calendar_meeting" || command.state !== "applied" ||
+        applied.has(command.command_id) || !/^[a-f0-9]{24}$/.test(command.request_id) ||
+        !validRoutingCommandId(command)) continue;
+    applied.add(command.command_id);
+    let fields;
+    try { fields = JSON.parse(command.payload); } catch (_error) { /* Keep the item visible. */ }
+    if (calendarMeetingFields(fields) && fields.ends_at !== null) {
+      ends.set(command.request_id, Date.parse(fields.ends_at));
+    } else {
+      ends.delete(command.request_id);
+    }
+  }
+  return ends;
 }
 
 function applyReminderCommand(sheetId, command, caseIds, stamp) {

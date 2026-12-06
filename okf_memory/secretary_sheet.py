@@ -1,11 +1,12 @@
 """Head-agent commands over the worker's Secretary spreadsheet (M6a).
 
 The worker keeps reply state in the ToDo tab, and the head agent keeps card links in the Index
-tab. These commands read those tabs and never read mail bodies. Two writes exist. "No reply
+tab. These commands read those tabs and never read mail bodies. "No reply
 needed", made only on the owner's request, changes the state and updated_at cells of one row; the
 worker leaves such rows alone, and its notices and digest skip them. "Set task" writes what to do
 and the due date of one open row (the task, due_date and updated_at cells), as the daily card update
-does from the case card; the worker shows them in its To-Do List tab.
+does from the case card; the worker shows them in its To-Do List tab. Calendar meeting links
+are separate commands that affect only the enrolled Slack morning digest.
 """
 
 import argparse
@@ -24,6 +25,7 @@ TODO_COLUMNS = ("request_id", "case", "kind", "state", "counterpart", "thread_li
 TODO_REQUIRED = 12  # a sheet made before the subject, address, opening-words and task columns still reads
 TASK_MAX = 120
 _DUE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_EVENT_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)")
 NO_REPLY_NEEDED = "no_reply_needed"
 FIRM_DAYS, NUDGE_DAYS = 3, 5  # the reference video's reminder steps
 _DAY = 86400
@@ -45,6 +47,31 @@ def _parse_time(value):
 
 def utc_stamp(moment):
     return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def calendar_meeting_fields(calendar_id, event_id, event):
+    """Project an explicitly selected Google Calendar event into private routing fields."""
+    if (not calendar_id or calendar_id != calendar_id.strip() or calendar_id == "primary"
+            or len(calendar_id) > 254 or not re.fullmatch(r"[A-Za-z0-9_-]{1,1024}", event_id or "")
+            or not isinstance(event, dict) or event.get("id") != event_id):
+        raise SheetError("Provide the exact calendar ID and matching Google Calendar event ID.")
+    if event.get("status") != "confirmed" or event.get("endTimeUnspecified", False) is not False:
+        raise SheetError("Only confirmed events with a definite end can be linked. Clear a canceled meeting's link.")
+    times = []
+    for key in ("start", "end"):
+        part = event.get(key)
+        value = part.get("dateTime") if isinstance(part, dict) else None
+        if not isinstance(value, str) or not _EVENT_TIME.fullmatch(value):
+            raise SheetError("The event needs explicit start and end dateTime values with timezone offsets.")
+        moment = _parse_time(value)
+        if moment is None:
+            raise SheetError("The event has an invalid dateTime.")
+        times.append(moment)
+    start, end = times
+    if end <= start:
+        raise SheetError("The event end must come after its start.")
+    identity = json.dumps([calendar_id, event_id], ensure_ascii=False, separators=(",", ":"))
+    return {"event_key": sha256(identity.encode()).hexdigest(), "ends_at": utc_stamp(end)}
 
 
 class SecretarySheet:
@@ -231,6 +258,9 @@ class SecretarySheet:
     def route_command_status(self, command_id):
         return self._chat_command_status(command_id, {"select_route"})
 
+    def calendar_meeting_status(self, command_id):
+        return self._chat_command_status(command_id, {"calendar_meeting"})
+
     def _chat_command_status(self, command_id, actions):
         if not re.fullmatch(r"[a-f0-9]{64}", command_id):
             raise SheetError("A valid command ID is required.")
@@ -250,6 +280,8 @@ class SecretarySheet:
         receipt = {"command_id": command_id, "status": result["state"], "updated_at": result["updated_at"] or None}
         if result["action"] == "select_route":
             return {**receipt, "audience": result["request_id"], "connection": json.loads(result["payload"])["connection"]}
+        if result["action"] == "calendar_meeting":
+            return {**receipt, "request_id": result["request_id"], "ends_at": json.loads(result["payload"])["ends_at"]}
         return {**receipt, "case_id": result["request_id"] or None,
                 "scope": "case" if result["request_id"] else "global", "requested": result["action"]}
 
@@ -267,6 +299,17 @@ class SecretarySheet:
         self.workspace.call(("sheets", "spreadsheets", "values", "update"), {
             "spreadsheetId": self.sheet_id, "range": f"ToDo!{cell}", "valueInputOption": "RAW"},
             {"values": [[value]]})
+
+    def set_calendar_meeting(self, request_id, expected_updated_at, *, calendar_id=None, event_id=None, event=None):
+        if not self.routing_fenced():
+            raise SheetError("Calendar meeting links require enrolled notification routing.")
+        if not re.fullmatch(r"[a-f0-9]{24}", request_id or ""):
+            raise SheetError("Provide one exact ToDo request ID.")
+        _, row = self._find(request_id)
+        if row["state"] not in ("open", "review") or not expected_updated_at or row["updated_at"] != expected_updated_at:
+            raise SheetError("The request must still be open or under review at the specified updated_at revision.")
+        fields = {"event_key": None, "ends_at": None} if event is None else calendar_meeting_fields(calendar_id, event_id, event)
+        return self._queue("calendar_meeting", request_id, expected_updated_at, fields)
 
     def set_task(self, request_id, task, due, now):
         """Write what to do and the due date for one open or review row.
@@ -405,6 +448,16 @@ def main(argv=None):
     task.add_argument("--request-id", required=True)
     task.add_argument("--task", required=True, help="one short line, in the owner's language")
     task.add_argument("--due", help="YYYY-MM-DD, if the mail gives a deadline")
+    meeting = commands.add_parser("set-calendar-meeting", help="link a verified Calendar event or clear its digest cutoff")
+    meeting.add_argument("--request-id", required=True)
+    meeting.add_argument("--expected-updated-at", required=True, help="the ToDo revision checked by the operator")
+    meeting.add_argument("--calendar-id", help="exact calendar ID used when reading the event")
+    meeting.add_argument("--event-id", help="exact Google Calendar event ID")
+    source = meeting.add_mutually_exclusive_group(required=True)
+    source.add_argument("--event-json", help="private JSON containing the verified Google Calendar event")
+    source.add_argument("--clear", action="store_true", help="remove the cutoff after a cancellation or unlink")
+    meeting_poll = commands.add_parser("calendar-meeting-status", help="read a submitted Calendar linkage receipt")
+    meeting_poll.add_argument("--command-id", required=True)
     commands.add_parser("routing-status", help="show configured routes and worker-applied pause state")
     for command in ("pause-reminders", "resume-reminders"):
         control = commands.add_parser(command, help="submit an owner-authorized reminder control")
@@ -438,6 +491,19 @@ def main(argv=None):
         elif args.command == "set-task":
             print(json.dumps(sheet.set_task(args.request_id, args.task, args.due, datetime.now(timezone.utc)),
                              indent=2, ensure_ascii=False))
+        elif args.command == "set-calendar-meeting":
+            event = None
+            if args.event_json:
+                with open(args.event_json, encoding="utf-8") as stream:
+                    event = json.loads(stream.read(65537))
+                if not isinstance(event, dict):
+                    raise SheetError("The event file must contain a Google Calendar event object.")
+            elif args.calendar_id or args.event_id:
+                raise SheetError("--clear takes only the ToDo request ID and revision.")
+            print(json.dumps(sheet.set_calendar_meeting(args.request_id, args.expected_updated_at,
+                                                       calendar_id=args.calendar_id, event_id=args.event_id, event=event), indent=2))
+        elif args.command == "calendar-meeting-status":
+            print(json.dumps(sheet.calendar_meeting_status(args.command_id), indent=2))
         elif args.command == "routing-status":
             print(json.dumps(sheet.routing_status(), indent=2))
         elif args.command in ("pause-reminders", "resume-reminders"):

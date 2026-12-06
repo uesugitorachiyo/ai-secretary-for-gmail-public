@@ -288,6 +288,49 @@ def test_enrolled_suppression_stages_a_command_and_missing_fence_fails_closed():
     assert ws.writes() == []
 
 
+def test_calendar_meeting_cli_links_one_request_and_preserves_the_local_report(tmp_path, capsys, monkeypatch):
+    ws = world()
+    ws.tabs["Control"].append(["notification_writer", "worker_v2"])
+    ws.tabs["RoutingCommands"] = [["command_id", "action", "request_id", "expected", "payload", "state", "updated_at"]]
+    conf = tmp_path / "fictional-docs.json"
+    conf.write_text(json.dumps({"sheet_id": SHEET, "gws_config_dir": str(tmp_path)}))
+    event_file = tmp_path / "event.json"
+    event = {"id": "fixtureevent01", "status": "confirmed", "start": {"dateTime": "2026-11-22T07:59:00-08:00"},
+             "end": {"dateTime": "2026-11-22T08:01:00-08:00"}, "summary": "Private title", "attendees": ["fixture@example.test"]}
+    event_file.write_text(json.dumps(event))
+    monkeypatch.setattr(secretary_sheet, "GWSWorkspace", lambda _path: ws)
+    sheet = SecretarySheet(ws, SHEET)
+    revision = sheet.lookup("request " + R["a"], NOW)["requests"][0]["updated_at"]
+    args = ["--docs-config", str(conf)]
+    command = args + ["set-calendar-meeting", "--request-id", R["a"], "--expected-updated-at", revision]
+    source = ["--calendar-id", "calendar@example.test", "--event-id", event["id"], "--event-json", str(event_file)]
+    assert secretary_sheet.main(command + source) == 0
+    submitted = json.loads(capsys.readouterr().out)
+    saved = ws.tabs["RoutingCommands"][-1]
+    assert saved[:4] == [submitted["command_id"], "calendar_meeting", R["a"], revision]
+    assert json.loads(saved[4]) == {
+        "ends_at": "2026-11-22T16:01:00.000Z",
+        "event_key": secretary_sheet.sha256(b'["calendar@example.test","fixtureevent01"]').hexdigest(),
+    }
+    saved[5:] = ["applied", "2026-11-22T16:01:00.000Z"]
+    assert secretary_sheet.main(args + ["calendar-meeting-status", "--command-id", submitted["command_id"]]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "applied"
+    after_end = datetime(2026, 11, 23, tzinfo=timezone.utc)
+    assert R["a"] in {item["request_id"] for item in sheet.morning_list(after_end)["owed"]}
+    assert secretary_sheet.main(command + ["--clear"]) == 0
+    assert json.loads(ws.tabs["RoutingCommands"][-1][4]) == {"event_key": None, "ends_at": None}
+    bad_events = [
+        {**event, "id": "another"}, {**event, "status": "cancelled"}, {**event, "endTimeUnspecified": True},
+        {**event, "end": {"date": "2026-11-22"}}, {**event, "end": {"dateTime": "2026-11-22T08:01:00"}},
+        {**event, "end": event["start"]}, {**event, "end": {"dateTime": "2026-11-22T08:01:00-08:99"}},
+    ]
+    for bad in bad_events:
+        event_file.write_text(json.dumps(bad))
+        assert secretary_sheet.main(command + source) == 2
+    assert len(ws.tabs["RoutingCommands"]) == 3
+    assert ws.writes() == []
+
+
 def test_chat_reminders_require_enabled_current_worker_and_explicit_scope(tmp_path, capsys, monkeypatch):
     ws = world()
     ws.tabs["Control"].append(["notification_writer", "worker_v2"])

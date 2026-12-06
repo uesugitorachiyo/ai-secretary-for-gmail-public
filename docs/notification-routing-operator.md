@@ -71,6 +71,21 @@ python3 -m okf_memory.pasted_draft --config "$MAILBOX_SETTINGS" --docs-config "$
 
 Read the current revision before each change. Pause or resume one case with `--case-id`, or control the separate global gate with `--all`. Global resume leaves case pauses, request-level no-reply state and exclusions in force. Use `--off` in place of `--connection` to stop an audience. A CLI receipt begins as queued. Read the command receipt and authoritative status after the worker processes it. The CLI reports configured routes. The Apps Script status operation evaluates current provider proofs and reports held routes and inconclusive attempts. For a draft, use `--runner claude` in Claude Code. The existing recipient, label, current thread and draft checks run before saving. Open the resulting Gmail draft to edit and send it yourself.
 
+## Link a ToDo to the end of a Calendar meeting
+
+Use an existing authorized Google Calendar reader to look up the exact event in the exact calendar. Save the checked event fields `id`, `status`, `start.dateTime`, `end.dateTime` and `endTimeUnspecified` (if returned) as a private JSON object. Use one timed, confirmed occurrence and the calendar's actual ID. For a recurring meeting, read its specific occurrence rather than the series. Check the ToDo's request ID and `updated_at` before linking.
+
+```sh
+python3 -m okf_memory.secretary_sheet --docs-config "$DRIVE_SETTINGS" set-calendar-meeting \
+  --request-id "$REQUEST_ID" --expected-updated-at "$TODO_UPDATED_AT" \
+  --calendar-id "$CALENDAR_ID" --event-id "$EVENT_ID" --event-json "$EVENT_JSON"
+python3 -m okf_memory.secretary_sheet --docs-config "$DRIVE_SETTINGS" calendar-meeting-status --command-id "$COMMAND_ID"
+```
+
+Wait for the worker's `applied` receipt. The worker checks the confirmed end time at dispatch. At that instant and later it omits the request from the enrolled Slack morning digest. The ToDo stays in its current state and can still receive individual notices or be closed by the usual reply workflow. Other destinations and the command-line morning report continue to use the ToDo state. The ledger records only a hash of the Calendar identity and the UTC cutoff. Calendar details are never included in the Slack payload.
+
+This uses the end time from the event lookup. The worker has no Calendar access and does not refresh the link automatically. For a moved event, read the updated occurrence and link it again using the current ToDo revision. For a cancellation or an incorrect link, call `set-calendar-meeting --request-id "$REQUEST_ID" --expected-updated-at "$TODO_UPDATED_AT" --clear` and check its receipt. Clearing restores normal digest eligibility for an open item. Without a valid registered cutoff, the worker uses normal digest eligibility. All-day events and unspecified end times cannot be linked.
+
 ## Verify one Slack or Teams notification from the existing clock trigger
 
 Use a verified private conversation with one recipient and a current observed binding. Select that connection for the test audience. After scoped approval for the fictional send, stage `arm_scheduled_test` with `channel` (`slack` or `teams`), `audience`, `expected`, a fresh fictional `reference` and a UTC `expires` timestamp within the next day. For routes using manual assurance, the timestamp must precede its expiry. Allow an ordinary execution outside quiet hours. The existing trigger must be present and unambiguous. Changing the routing policy supersedes the armed test. A manual worker run cannot consume it. The fictional message uses fixed text with the reference and no Gmail content.
